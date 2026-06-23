@@ -427,12 +427,34 @@ class ConnectionSpec internal constructor(
         CipherSuite.TLS_RSA_WITH_3DES_EDE_CBC_SHA,
       )
 
+    // Named groups for RESTRICTED_TLS: post-quantum hybrid + strong classical curves only.
+    private val RESTRICTED_NAMED_GROUPS =
+      listOf(
+        NamedGroup.X25519_MLKEM768,
+        NamedGroup.X25519,
+        NamedGroup.SECP256R1,
+        NamedGroup.SECP384R1,
+      )
+
+    // Named groups for MODERN_TLS: post-quantum hybrid + widely supported classical groups.
+    private val APPROVED_NAMED_GROUPS =
+      listOf(
+        NamedGroup.X25519_MLKEM768,
+        NamedGroup.X25519,
+        NamedGroup.SECP256R1,
+        NamedGroup.SECP384R1,
+        NamedGroup.SECP521R1,
+        NamedGroup.FFDHE2048,
+        NamedGroup.FFDHE3072,
+      )
+
     /** A secure TLS connection that requires a recent client platform and a recent server. */
     @JvmField
     val RESTRICTED_TLS =
       Builder(true)
         .cipherSuites(*RESTRICTED_CIPHER_SUITES.toTypedArray())
         .tlsVersions(TlsVersion.TLS_1_3, TlsVersion.TLS_1_2)
+        .namedGroups(*RESTRICTED_NAMED_GROUPS.toTypedArray())
         .supportsTlsExtensions(true)
         .build()
 
@@ -445,6 +467,7 @@ class ConnectionSpec internal constructor(
       Builder(true)
         .cipherSuites(*APPROVED_CIPHER_SUITES.toTypedArray())
         .tlsVersions(TlsVersion.TLS_1_3, TlsVersion.TLS_1_2)
+        .namedGroups(*APPROVED_NAMED_GROUPS.toTypedArray())
         .supportsTlsExtensions(true)
         .build()
 
