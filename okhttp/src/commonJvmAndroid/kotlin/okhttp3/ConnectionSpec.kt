@@ -49,6 +49,7 @@ class ConnectionSpec internal constructor(
   @get:JvmName("supportsTlsExtensions") val supportsTlsExtensions: Boolean,
   internal val cipherSuitesAsString: Array<String>?,
   private val tlsVersionsAsString: Array<String>?,
+  internal val namedGroupsAsString: Array<String>? = null,
 ) {
   /**
    * Returns the cipher suites to use for a connection. Returns null if all of the SSL socket's
@@ -85,6 +86,19 @@ class ConnectionSpec internal constructor(
     level = DeprecationLevel.ERROR,
   )
   fun tlsVersions(): List<TlsVersion>? = tlsVersions
+
+  /**
+   * Returns the named groups (supported groups) to use for TLS key exchange. Returns null if all
+   * of the SSL socket's default named groups should be used.
+   *
+   * Named groups control the `supported_groups` TLS extension, which is critical for post-quantum
+   * key exchange negotiation (e.g., X25519MLKEM768).
+   */
+  @get:JvmName("namedGroups")
+  val namedGroups: List<NamedGroup>?
+    get() {
+      return namedGroupsAsString?.map { NamedGroup.forJavaName(it) }
+    }
 
   @JvmName("-deprecated_supportsTlsExtensions")
   @Deprecated(
@@ -142,10 +156,17 @@ class ConnectionSpec internal constructor(
         )
     }
 
-    return Builder(this)
+    val builder = Builder(this)
       .cipherSuites(*cipherSuitesIntersection)
       .tlsVersions(*tlsVersionsIntersection)
-      .build()
+
+    // Preserve named groups from the original spec (no intersection needed since we cannot
+    // query the socket's supported named groups portably).
+    if (namedGroupsAsString != null) {
+      builder.namedGroups(*namedGroupsAsString)
+    }
+
+    return builder.build()
   }
 
   /**
@@ -191,6 +212,7 @@ class ConnectionSpec internal constructor(
     if (isTls) {
       if (!Arrays.equals(this.cipherSuitesAsString, other.cipherSuitesAsString)) return false
       if (!Arrays.equals(this.tlsVersionsAsString, other.tlsVersionsAsString)) return false
+      if (!Arrays.equals(this.namedGroupsAsString, other.namedGroupsAsString)) return false
       if (this.supportsTlsExtensions != other.supportsTlsExtensions) return false
     }
 
@@ -202,6 +224,7 @@ class ConnectionSpec internal constructor(
     if (isTls) {
       result = 31 * result + (cipherSuitesAsString?.contentHashCode() ?: 0)
       result = 31 * result + (tlsVersionsAsString?.contentHashCode() ?: 0)
+      result = 31 * result + (namedGroupsAsString?.contentHashCode() ?: 0)
       result = 31 * result + if (supportsTlsExtensions) 0 else 1
     }
     return result
@@ -214,6 +237,7 @@ class ConnectionSpec internal constructor(
       "ConnectionSpec(" +
         "cipherSuites=${Objects.toString(cipherSuites, "[all enabled]")}, " +
         "tlsVersions=${Objects.toString(tlsVersions, "[all enabled]")}, " +
+        "namedGroups=${Objects.toString(namedGroups, "[all enabled]")}, " +
         "supportsTlsExtensions=$supportsTlsExtensions)"
     )
   }
@@ -222,6 +246,7 @@ class ConnectionSpec internal constructor(
     internal var tls: Boolean = false
     internal var cipherSuites: Array<String>? = null
     internal var tlsVersions: Array<String>? = null
+    internal var namedGroups: Array<String>? = null
     internal var supportsTlsExtensions: Boolean = false
 
     internal constructor(tls: Boolean) {
@@ -232,6 +257,7 @@ class ConnectionSpec internal constructor(
       this.tls = connectionSpec.isTls
       this.cipherSuites = connectionSpec.cipherSuitesAsString
       this.tlsVersions = connectionSpec.tlsVersionsAsString
+      this.namedGroups = connectionSpec.namedGroupsAsString
       this.supportsTlsExtensions = connectionSpec.supportsTlsExtensions
     }
 
@@ -280,6 +306,28 @@ class ConnectionSpec internal constructor(
         this.tlsVersions = tlsVersions.copyOf() as Array<String> // Defensive copy.
       }
 
+    fun allEnabledNamedGroups() =
+      apply {
+        require(tls) { "no named groups for cleartext connections" }
+        this.namedGroups = null
+      }
+
+    fun namedGroups(vararg namedGroups: NamedGroup): Builder =
+      apply {
+        require(tls) { "no named groups for cleartext connections" }
+        val strings = namedGroups.map { it.javaName }.toTypedArray()
+        return namedGroups(*strings)
+      }
+
+    fun namedGroups(vararg namedGroups: String) =
+      apply {
+        require(tls) { "no named groups for cleartext connections" }
+        require(namedGroups.isNotEmpty()) { "At least one named group is required" }
+
+        @Suppress("UNCHECKED_CAST")
+        this.namedGroups = namedGroups.copyOf() as Array<String> // Defensive copy.
+      }
+
     @Deprecated(
       "since OkHttp 3.13 all TLS-connections are expected to support TLS extensions.\n" +
         "In a future release setting this to true will be unnecessary and setting it to false\n" +
@@ -297,6 +345,7 @@ class ConnectionSpec internal constructor(
         supportsTlsExtensions,
         cipherSuites,
         tlsVersions,
+        namedGroups,
       )
   }
 
