@@ -17,6 +17,9 @@ package okhttp3
 
 import java.util.Arrays
 import java.util.Objects
+import java.util.logging.Level
+import java.util.logging.Logger
+import javax.net.ssl.SSLParameters
 import javax.net.ssl.SSLSocket
 import okhttp3.ConnectionSpec.Builder
 import okhttp3.internal.concat
@@ -121,6 +124,35 @@ class ConnectionSpec internal constructor(
 
     if (specToApply.cipherSuites != null) {
       sslSocket.enabledCipherSuites = specToApply.cipherSuitesAsString
+    }
+
+    if (specToApply.namedGroupsAsString != null) {
+      applyNamedGroups(sslSocket, specToApply.namedGroupsAsString)
+    }
+  }
+
+  /**
+   * Applies named groups to the [sslSocket] via [SSLParameters.setNamedGroups], which is
+   * available on Java 20+. Uses reflection to maintain compatibility with older Java versions
+   * and Android. Failures are logged and silently ignored.
+   */
+  private fun applyNamedGroups(
+    sslSocket: SSLSocket,
+    groups: Array<String>,
+  ) {
+    try {
+      val sslParameters = sslSocket.sslParameters
+      val setNamedGroupsMethod = SSLParameters::class.java.getMethod(
+        "setNamedGroups",
+        Array<String>::class.java,
+      )
+      setNamedGroupsMethod.invoke(sslParameters, groups)
+      sslSocket.sslParameters = sslParameters
+    } catch (_: NoSuchMethodException) {
+      // SSLParameters.setNamedGroups() is not available (pre-Java 20 or Android).
+      // Named groups configuration is silently skipped.
+    } catch (e: Exception) {
+      logger.log(Level.FINE, "Failed to set named groups on SSLSocket", e)
     }
   }
 
@@ -351,6 +383,8 @@ class ConnectionSpec internal constructor(
 
   @Suppress("DEPRECATION")
   companion object {
+    private val logger = Logger.getLogger(ConnectionSpec::class.java.name)
+
     // Most secure but generally supported list.
     private val RESTRICTED_CIPHER_SUITES =
       listOf(
